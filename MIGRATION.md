@@ -40,10 +40,14 @@ Rulesets (both active, bypass = repository admin, so `v1` can be moved per
 release and direct pushes are possible for the owner only):
 
 - **branch `main`**: `deletion`, `non_fast_forward`, `pull_request`
-  (1 approval, dismiss stale on push, last-push approval, thread resolution,
-  squash only), `required_status_checks`: `lint-workflows`,
-  `go-ci (defaults) / test`, `go-ci (lint-cross) / test`,
-  `go-ci (no-cache) / test`, `smoke / test`.
+  (no approving reviews, no last-push approval, thread resolution, squash only),
+  `required_status_checks`: `lint-workflows`, `go-ci (defaults) / test`,
+  `go-ci (lint-cross) / test`, `go-ci (no-cache) / test` — the four contexts
+  `selftest.yml` produces on every PR. `smoke / test` is deliberately **not**
+  required: `smoke.yml` fires on `push: main`, `schedule` and
+  `workflow_dispatch` only — never on `pull_request`, because it tests the
+  moving `@v1` tag rather than the PR's tree — so requiring it on PRs would
+  block every merge behind a context that can never be reported.
 - **tag `v*`**: `update`, `deletion`.
 
 ## 2. Order of operations (and why)
