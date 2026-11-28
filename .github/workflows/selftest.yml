@@ -101,3 +101,28 @@ jobs:
       go-version-file: fixtures/go-simple/go.mod
       docker-login: false
       goreleaser-args: release --snapshot --clean
+
+  release-semantic-snapshot:
+    name: release-semantic-snapshot
+    needs: lint-workflows
+    # Same reasoning as release-snapshot: a write token, so never on pull_request.
+    # semantic-release runs with dry_run, which publishes nothing; this is the
+    # no-publish proof of the build, checksums, SBOM and release steps.
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/go-release-semantic.yml
+    with:
+      working-directory: fixtures/go-simple
+      go-version-file: fixtures/go-simple/go.mod
+      binary-name: go-simple
+      main-package: "."
+      targets: "linux/amd64 darwin/arm64 windows/amd64"
+      ldflags: "-s -w"
+      version-source: git-describe
+      inject-version: true
+      inject-commit: true
+      inject-date: true
+      tidy-check: true
+      sbom: true
+      dry-run: true

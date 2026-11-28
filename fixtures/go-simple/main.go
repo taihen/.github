@@ -3,6 +3,9 @@ package main
 
 import "fmt"
 
+// version is the -X main.version target of go-release-semantic.yml's selftest.
+var version = "dev"
+
 func main() {
 	fmt.Println(greeting("world"))
 }
