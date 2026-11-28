@@ -1,0 +1,174 @@
+# Migration notes — pilot: accel-exporter
+
+Phase 0 (this repository) and phase 1 (the `accel-exporter` pilot) of the
+shared-workflow migration. Phases 2–5 are separate cards; the contract changes
+they need are listed at the end.
+
+- Design: `shared-github-actions-design.md` (t_73a2a415)
+- Security review: `security-review-shared-github-workflows.md` (t_e0646477),
+  verdict **conditional go** — phase 0 + pilot approved, phases 2–3 gated on
+  RC1/RC5/RC6/RC8 and RC7.
+
+## 1. What exists now
+
+`taihen/.github` (public), branch `main`, tags `v1.0.0` and `v1` on
+`539ede95f1b3415f48c9025b58a9a606f1e08fbe`.
+
+| Unit | Type | Permissions (callee) | Secrets |
+|---|---|---|---|
+| `go-ci.yml` | reusable workflow | `contents: read` | none |
+| `go-release-goreleaser.yml` | reusable workflow | `contents: write`, `packages: write` | none (`github.token`) |
+| `selftest.yml` | workflow | — | none |
+| `smoke.yml` | workflow (`@v1` call) | — | none |
+| `audit-refs.yml` + `scripts/audit-refs.py` | workflow | — | none |
+
+Repository settings, set before the pilot consumed anything:
+
+```sh
+gh api repos/taihen/.github/rulesets \
+  --jq '.[]|{name,target,enforcement}'          # 2 active: branch main, tag v*
+gh api repos/taihen/.github/actions/permissions  # sha_pinning_required: true
+gh api repos/taihen/.github/actions/secrets --jq .total_count  # 0
+gh api repos/taihen/.github/actions/permissions/workflow  # default_workflow_permissions: read
+```
+
+Rulesets (both active, bypass = repository admin, so `v1` can be moved per
+release and direct pushes are possible for the owner only):
+
+- **branch `main`**: `deletion`, `non_fast_forward`, `pull_request`
+  (1 approval, dismiss stale on push, last-push approval, thread resolution,
+  squash only), `required_status_checks`: `lint-workflows`,
+  `go-ci (defaults) / test`, `go-ci (lint-cross) / test`,
+  `go-ci (no-cache) / test`, `smoke / test`.
+- **tag `v*`**: `update`, `deletion`.
+
+## 2. Order of operations (and why)
+
+1. Push the workflows and selftest; iterate until `Selftest` is green — twice,
+   because actionlint found real errors on the first run (an empty output
+   `value: ""` and an unquoted `go test $TEST_ARGS`).
+2. Tag ruleset, then `v1.0.0`, then `v1`.
+3. `smoke.yml` (which needs `v1` to exist), green.
+4. Branch ruleset with the checks that now exist.
+5. Harden `actions/permissions` and re-run `Selftest` under the new policy.
+6. Migrate the pilot.
+
+The repository was therefore not literally "born" with the branch ruleset —
+the ruleset needs the check contexts to exist first — but no consumer existed at
+any point before both rulesets were active.
+
+## 3. Pilot result — `accel-exporter` PR #30
+
+<https://github.com/taihen/accel-exporter/pull/30> — merged as `354ef53`.
+
+| Gate | Result |
+|---|---|
+| PR run, `test / test` | success (`46174882288`) |
+| PR run, release path (`--snapshot`, no publish) | success (`46174633341`) |
+| `main` push run after merge | success (`46174988929`) |
+| Executed step list vs pre-migration run `39318464500` | identical: checkout, setup-go, Test, Cross-compile, golangci-lint |
+| Permissions diff | none: `contents: read` on CI, `contents: write` + `packages: write` on release |
+| Secrets diff | none: `github.token` only, no `secrets:` block |
+| Check names | `test` → `test / test`; `goreleaser` → `release / release`; branch protection unaffected (the repo's ruleset has no required checks) |
+
+`mod-tidy`, `gofmt`, `vet` and `build` were left **off** in the pilot caller:
+that repo never ran them, and turning them on would not be a behaviour-neutral
+migration. The shared workflow's defaults are `true` for new consumers.
+
+The release path is proven by `release --snapshot --clean` with
+`docker-login: false` against the repo's real `.goreleaser.yaml` and
+`Dockerfile.release` (job `141070452914`). Publishing — release assets, GHCR
+images, `:latest` manifest — is only exercised by a real tag; per design §9(4)
+the next real tag proves that, and the PR says so. It was deliberately not
+proven with an RC tag: `accel-exporter`'s `.goreleaser.yaml` moves the `:latest`
+docker manifest on every release, so an RC would have repointed `latest` at a
+prerelease.
+
+## 4. Deviations from the design and the security review
+
+Recorded with the reason and, where relevant, the evidence.
+
+1. **`cache` input instead of `cache-dependency-path: ""` = no cache (§4.2).**
+   An empty-string sentinel would have silently removed caching from every
+   consumer, which is the opposite of the design's own intent ("next-hop-exporter's
+   `actions/cache` step is deleted as redundant"). `cache: true|false` is explicit
+   and `cache-dependency-path` keeps setup-go's auto-detection when empty.
+2. **No `toolchain: go|mise` input.** The only `mise` consumer is `rosup`, which
+   is phase 3 and the design's own "last" item. Shipping an untested branch for
+   it now would be dead weight.
+3. **Selftest calls the working tree (`./.github/workflows/…`), not `@main`.** A
+   PR then tests the commit under test rather than whatever `main` happens to be.
+   The tag path is `smoke.yml`'s job.
+4. **`allowed_actions: selected` (RC3) is not applied — it breaks the repo.**
+   With `selected` — including allowlists `taihen/.github@*`, `taihen/*@*`,
+   `github_owned_allowed: true` — every `Selftest` run ends in
+   `startup_failure` with no job created, because `selftest.yml` calls this
+   repo's own reusable workflows; setting it back to `all` makes the same
+   commit green (`46173822975` green → `46174123500`/`46174287414`/
+   `46174340157` startup_failure → `46174172812` green again). Standing
+   compensating control: `sha_pinning_required: true` plus the required
+   `lint-workflows` job, whose zizmor `unpinned-uses` audit (`hash-pin` for
+   everything except the deliberate `@v1` smoke call) fails any unpinned action.
+5. **Workflow dependency lockfiles are unavailable** — no
+   `repos/{owner}/{repo}/actions/permissions/lockfile` endpoint (404), so per
+   RC3's fallback the repo uses `sha_pinning_required: true`. Every action in
+   the shared workflows is pinned by full SHA with a `# vN` comment.
+6. **Branch ruleset omits accel-exporter's `code_scanning`, `code_quality` and
+   `copilot_code_review` rules.** CodeQL is not enabled on this repository, and
+   a code-scanning rule without an analysis would block every merge. The PR,
+   squash-only, thread-resolution and required-checks parts of the shape are
+   mirrored.
+7. **Step display names differ** from the pre-migration runs (`Checkout` vs
+   `Run actions/checkout@v7`) because the shared workflow names its steps. The
+   actions, the order and the commands are identical.
+8. **`workflow-templates/` support on a personal account is unverified.** The
+   templates ship anyway (root `workflow-templates/`, GitHub's documented
+   location) but the README is the contract; do not assume the template picker
+   shows them.
+9. **zizmor runs at `--min-severity high`.** Its `self-repository` audit wants
+   `uses: $/…` (GitHub's July-2026 syntax), which actionlint 1.7.12 still
+   rejects, and actionlint is the required gate. High is the class that matters
+   here (unpinned actions, template injection); the `$/` migration is a
+   follow-up once actionlint knows the syntax.
+10. **`go-release-semantic.yml`, `dependabot-automerge`, `python-ci`,
+    `docker-publish` are not built.** They are phases 2–4. RC5 (`tap-script`
+    deletion), RC6 (automerge prerequisites), RC7 (private consumers SHA-pin) and
+    RC8 (`secrets: inherit` in three base-image files) therefore apply to those
+    phases, not to this one — but they are already written into README as
+    contract rules where the contract exists (no `secrets: inherit`, SHA pins
+    for anything holding a write token, SHA pins for private consumers).
+
+## 5. RC1 done out of band — mcp-ripestat PR #232
+
+<https://github.com/taihen/mcp-ripestat/pull/232> — merged as the automerge
+replacement required before 2026-12-02: `pull_request_target` → `pull_request`,
+same actor gate, same grants, nothing checked out. No Actions event policy was
+created. `grep -r pull_request_target .github/` is empty on `main`; the PR's own
+run shows the workflow firing and skipping on the actor gate, which is the new
+trigger working. First real Dependabot PR after merge exercises the write path.
+
+## 6. Recipe for the next consumer (phases 2+)
+
+1. Read the unit's table in `README.md`; copy the caller from
+   `workflow-templates/` or the README snippet.
+2. Keep the caller job name stable if a ruleset requires that check, and record
+   `gh pr checks` before/after (reusable calls report as `<caller job> / <callee job>`).
+3. Public consumer on a read-only path: `@v1`. Anything holding a write token,
+   and every private-repo consumer: `@<sha> # vX.Y.Z`.
+4. Set the caller's `permissions:` to the callee's, no more.
+5. PR body: what was removed, what inputs replaced it, executed-step diff
+   (`gh run view <id> --json jobs`), permission diff, check-name diff, rollback
+   (revert the PR).
+6. Delete the old workflow files. No commented-out leftovers.
+7. Watch the first `main` run after merge; the next tag proves a release path.
+
+## 7. Open items
+
+- Real release publish on `accel-exporter` (next tag, not part of this card).
+- Bump consumers to `v1.0.1` after the next functional change (current pins are
+  at `v1.0.0`; the only later commit is a comment).
+- `$/` self-repository syntax once the linter supports it (deviation 9).
+- Revisit `allowed_actions: selected` if GitHub fixes local reusable-workflow
+  calls under that policy (deviation 4).
+- Tag-deletion rejection for a non-bypass credential is not testable here: the
+  only credential on this host is the account owner's, which bypasses by design.

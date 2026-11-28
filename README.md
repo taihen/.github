@@ -8,6 +8,9 @@ this repository has to be public for the 27 public repos to use it, and private
 repos can call it too. That also means everything here is world-readable and
 **no secret may ever be stored here**.
 
+Pilot migration notes, phase-0 settings and every deviation from the design:
+[`MIGRATION.md`](MIGRATION.md).
+
 ## What lives here
 
 | Path | Kind | Purpose |
