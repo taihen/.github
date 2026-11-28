@@ -57,10 +57,6 @@ on:
         description: Space-separated GOOS/GOARCH pairs to `go build ./...` for. Empty = skip.
         type: string
         default: ""
-    outputs:
-      none:
-        description: Placeholder; this workflow has no outputs.
-        value: ""
 
 permissions: {}
 
@@ -112,7 +108,9 @@ jobs:
         if: inputs.test-args != ''
         env:
           TEST_ARGS: ${{ inputs.test-args }}
-        run: go test $TEST_ARGS
+        run: |
+          read -r -a args <<< "$TEST_ARGS"
+          go test "${args[@]}"
 
       - name: Cross-compile
         if: inputs.cross-compile != ''

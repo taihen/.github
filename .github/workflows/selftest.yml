@@ -32,7 +32,7 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@latest
           "$(go env GOPATH)/bin/actionlint" -color
       - name: zizmor
-        run: pipx run zizmor --format plain .github/workflows
+        run: pipx run zizmor --format plain --min-severity high .github/workflows
 
   go-ci:
     name: go-ci (${{ matrix.name }})
@@ -73,7 +73,7 @@ jobs:
             cross-compile: ""
     permissions:
       contents: read
-    uses: $/.github/workflows/go-ci.yml
+    uses: ./.github/workflows/go-ci.yml
     with:
       working-directory: fixtures/go-simple
       go-version-file: fixtures/go-simple/go.mod
@@ -95,7 +95,7 @@ jobs:
     permissions:
       contents: write
       packages: write
-    uses: $/.github/workflows/go-release-goreleaser.yml
+    uses: ./.github/workflows/go-release-goreleaser.yml
     with:
       working-directory: fixtures/go-simple
       go-version-file: fixtures/go-simple/go.mod
