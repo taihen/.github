@@ -17,6 +17,7 @@ Pilot migration notes, phase-0 settings and every deviation from the design:
 |---|---|---|
 | `.github/workflows/go-ci.yml` | reusable workflow | Go test job: tidy/gofmt/vet/build/test/cross-compile/lint |
 | `.github/workflows/go-release-goreleaser.yml` | reusable workflow | goreleaser release job with GHCR login |
+| `.github/workflows/go-release-semantic.yml` | reusable workflow | semantic-release job: version-stable builds, checksums, optional SBOM, `.releaserc.json` |
 | `.github/workflows/selftest.yml` | workflow | Gate: calls every reusable workflow against `fixtures/` on push and PR |
 | `.github/workflows/smoke.yml` | workflow | Gate: calls the major tag (`@v1`) consumers actually use |
 | `.github/workflows/audit-refs.yml` | workflow | Weekly drift report over public consumers |
@@ -99,6 +100,7 @@ support window and the two-majors rule are in [Versioning](#versioning).
 |---|---|---|---|
 | `go-ci.yml` | `contents: read` | `contents: read` | none |
 | `go-release-goreleaser.yml` | `contents: write`, `packages: write` | same | none (`github.token`) |
+| `go-release-semantic.yml` | `contents: write` | same | none (`github.token`); a caller's own post-release tap step keeps its own secret |
 
 **Trust apex, stated plainly:** public repo + moving major tag = shared supply
 chain. Anyone who can push a tag here runs code with every consumer's token.
@@ -176,6 +178,85 @@ The caller must set `permissions` at workflow or job level to at least
 `contents: write` and `packages: write`, or the run fails at startup. This is
 the case where a SHA pin is not optional.
 
+## `go-release-semantic.yml`
+
+| Input | Type | Default | Meaning |
+|---|---|---|---|
+| `runs-on` | string | `ubuntu-latest` | Runner label |
+| `working-directory` | string | `.` | Directory with the module and `.releaserc.json` |
+| `go-version-file` | string | `go.mod` | go.mod used to pick the toolchain |
+| `cache` | boolean | `true` | Enable the setup-go cache |
+| `binary-name` | string | **required** | Base name of the assets: `dist/<binary-name>-<goos>-<goarch>[.exe]` |
+| `main-package` | string | `.` | Package to build, e.g. `./cmd/ros-exporter` |
+| `targets` | string | **required** | Space-separated `GOOS/GOARCH` pairs |
+| `ldflags` | string | `""` | Extra `-ldflags` values, applied before the injected variables |
+| `version-source` | string | `git-describe` | `git-describe` (`git describe --tags --always`) or `ref` (`refs/tags/` stripped) |
+| `version-package` | string | `main` | Package path for the `-X` injections |
+| `inject-version` | boolean | `true` | `-X <version-package>.version=<version>` |
+| `inject-commit` | boolean | `false` | `-X <version-package>.commit=<short sha>` |
+| `inject-date` | boolean | `false` | `-X <version-package>.date=<UTC ISO-8601 build date>` |
+| `tidy-check` | boolean | `false` | Fail when `go mod tidy -diff` reports changes |
+| `sbom` | boolean | `false` | Write an SPDX-JSON SBOM to `dist/` |
+| `dry-run` | boolean | `false` | Run semantic-release without publishing (selftest) |
+
+Outputs: `new_release_published`, `new_release_git_tag`. Job name in the
+callee: `release`. Permissions: `contents: write` — the job pushes the version
+commit and the release tag, so the checkout keeps its credentials on purpose.
+
+The job does exactly what the two inline workflows did: full-history checkout
+(semantic-release needs the tags), setup-go, optional tidy gate, one
+`CGO_ENABLED=0` cross build per target with the shared `-ldflags` string,
+`dist/checksums.txt` **before** the SBOM (so the SBOM is never checksummed),
+optional SBOM as `dist/<binary-name>-sbom.spdx.json`, then semantic-release
+driven by the repo's own `.releaserc.json`. This workflow only produces the
+files; which of them become release assets stays in `.releaserc.json`.
+
+There is no tap input and no script input. A repo-specific post-release step
+(the `HOMEBREW_TAP` formula update) stays in the caller as a second job that
+reads the two outputs — an arbitrary script path interpolated into `run:` is a
+template injection, and `HOMEBREW_TAP` stays a repo-local secret (RC5).
+
+```yaml
+name: Release
+on:
+  push: { branches: [main] }
+permissions: { contents: write }
+jobs:
+  release:
+    name: Create Release
+    uses: taihen/.github/.github/workflows/go-release-semantic.yml@<sha> # v1.1.0
+    with:
+      runs-on: ubuntu-22.04
+      binary-name: dns-benchmark
+      main-package: ./cmd
+      targets: "linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
+      version-source: git-describe
+      ldflags: "-s -w"
+      tidy-check: true
+  homebrew:
+    name: Update Homebrew tap
+    needs: release
+    if: needs.release.outputs.new_release_published == 'true'
+    runs-on: ubuntu-22.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@<sha> # v7
+      - name: Update Homebrew tap
+        run: bash ./scripts/update-homebrew-formula.sh
+        env:
+          TAG_NAME: ${{ needs.release.outputs.new_release_git_tag }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP }}
+```
+
+The output names are snake_case on purpose: a hyphenated output would need
+`needs.release.outputs['new-release-published']`, because the expression
+parser reads the hyphens as subtraction.
+
+Migration note: `version-source: ref` reproduces the old
+`VERSION=${GITHUB_REF#refs/tags/}` line, including its quirk that a branch push
+embeds `refs/heads/main` rather than the released version. That is carried over
+as-is; changing it is a separate, consumer-visible decision.
+
 ## Testing (this repository)
 
 Nothing is tagged until it is green here.
@@ -188,6 +269,10 @@ Nothing is tagged until it is green here.
    `args: release --snapshot --clean`, so the release path is exercised
    without publishing. It is skipped for `pull_request` because it holds a
    write token.
+   `release-semantic-snapshot` does the same for `go-release-semantic.yml`:
+   build, checksums, SBOM and semantic-release with `dry-run: true` against
+   `fixtures/go-simple/.releaserc.json`, so nothing is published. Same
+   `pull_request` skip, same reason.
 2. `smoke.yml` calls `go-ci.yml@v1` — the ref consumers use — so a broken tag is
    found here, not by a consumer.
 3. `audit-refs.yml` weekly: repo × file × unit × ref, stale majors and branch
@@ -198,8 +283,8 @@ Nothing is tagged until it is green here.
 | Repo | Unit | Ref | Notes |
 |---|---|---|---|
 | `taihen/accel-exporter` | `go-ci.yml`, `go-release-goreleaser.yml` | `@v1` | pilot, public, read-only CI + SHA-pinned release |
-| `taihen/ros-exporter` | `go-ci.yml` | `@v1` | public, read-only CI; release still local until `go-release-semantic.yml` exists |
-| `taihen/dns-benchmark` | `go-ci.yml` | `@v1` | public, read-only CI; release still local until `go-release-semantic.yml` exists (`HOMEBREW_TAP` stays repo-local) |
+| `taihen/ros-exporter` | `go-ci.yml`, `go-release-semantic.yml` | `@v1`, `@<sha> # v1.1.0` | public; write-token release is SHA-pinned |
+| `taihen/dns-benchmark` | `go-ci.yml`, `go-release-semantic.yml` | `@v1`, `@<sha> # v1.1.0` | public; write-token release is SHA-pinned; `HOMEBREW_TAP` stays repo-local in the caller's second job |
 
 Private consumers (audited by hand, not by `audit-refs.py`) will appear here
 with SHA pins when phase 3 lands.

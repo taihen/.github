@@ -1,0 +1,6 @@
+{
+  "name": "Go Release (semantic-release, shared)",
+  "description": "Shared semantic-release release job from taihen/.github. Pin the ref by SHA: this job holds a write token.",
+  "iconName": "go",
+  "categories": ["Go", "Continuous integration", "Deployment"]
+}

@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.1.0
+
+New unit. `go-ci.yml` and `go-release-goreleaser.yml` are unchanged, so the
+pilot needs no action; the moving `v1` tag picks this up.
+
+- `go-release-semantic.yml`: semantic-release release job for Go repos whose
+  history is the release process. Full-history checkout, setup-go, optional
+  `go mod tidy -diff` gate, one `CGO_ENABLED=0` cross build per `GOOS/GOARCH`
+  target into `dist/<binary-name>-<goos>-<goarch>[.exe]`, `sha256sum`
+  checksums written before the SBOM, optional SPDX-JSON SBOM, then
+  semantic-release via the repo's own `.releaserc.json`. Outputs
+  `new_release_published` and `new_release_git_tag`; job name `release`.
+- Permissions: `contents: write` only (no `packages: write`). Callers grant the
+  same; nothing in the unit pushes a container image.
+- No tap/script input and no secrets block. A repo-specific post-release step
+  stays in the caller as a second job reading the outputs — `HOMEBREW_TAP`
+  remains a repo-local secret and is never passed here (security review RC5).
+- `selftest.yml`: `release-semantic-snapshot` exercises the whole unit against
+  `fixtures/go-simple` (four-target build, checksums, SBOM, semantic-release
+  with `dry-run: true`), so the release path is covered without publishing. It
+  is skipped for `pull_request`, like `release-snapshot`, because it holds a
+  write token.
+- `readme`: unit table, input table, caller snippet, consumer rows.
+  `workflow-templates/go-release-semantic.yml` added.
+
+Consumer-visible deltas for the two migrations: none in the built artifacts
+(byte-identical binaries verified against the inline commands), and the release
+config stays in each repo's `.releaserc.json`. The check name moves from
+`Create Release` to `<caller job> / release`, and the unit pins
+`cycjimmy/semantic-release-action` at v8.1.4 — `dns-benchmark` moves from the
+v4 action as part of adopting the unit.
+
 ## v1.0.0
 
 First release. Phase 0 of the shared-workflow migration: the central repo is

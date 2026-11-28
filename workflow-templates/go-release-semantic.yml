@@ -1,0 +1,18 @@
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  release:
+    name: Create Release
+    # Pin by SHA, not by tag: this job holds contents:write. See README.
+    uses: taihen/.github/.github/workflows/go-release-semantic.yml@v1
+    with:
+      binary-name: my-binary
+      main-package: ./cmd/my-binary
+      targets: "linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
+      # version-source: git-describe
+      # ldflags: "-s -w"
+      # sbom: true

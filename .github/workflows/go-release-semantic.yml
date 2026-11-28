@@ -1,0 +1,197 @@
+name: Go Release (semantic-release)
+
+# Reusable semantic-release release job: build the release binaries, checksums
+# and an optional SBOM into dist/, then let semantic-release publish the GitHub
+# release from the repo's own .releaserc.json. Push-triggered; the caller owns
+# the trigger. Holds contents:write, so consumers pin this by SHA (README).
+#
+# Deliberately has no tap/script input: repo-specific post-release steps stay in
+# the caller (security review RC5, template injection).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        description: Directory the Go module and .releaserc.json live in.
+        type: string
+        default: "."
+      go-version-file:
+        description: go.mod used to pick the toolchain, relative to the repo root.
+        type: string
+        default: go.mod
+      cache:
+        description: Enable the setup-go module/build cache.
+        type: boolean
+        default: true
+      binary-name:
+        description: Base name of the release assets (`<binary-name>-<goos>-<goarch>[.exe]`).
+        type: string
+        required: true
+      main-package:
+        description: Package to build, for example ./cmd/ros-exporter.
+        type: string
+        default: "."
+      targets:
+        description: Space-separated GOOS/GOARCH pairs to build.
+        type: string
+        required: true
+      ldflags:
+        description: Extra `-ldflags` values, applied before the injected version variables.
+        type: string
+        default: ""
+      version-source:
+        description: 'Where the embedded version comes from: `git-describe` (`git describe --tags --always`) or `ref` (the pushed ref, `refs/tags/` stripped).'
+        type: string
+        default: git-describe
+      version-package:
+        description: Package path used for the `-X` version injection.
+        type: string
+        default: main
+      inject-version:
+        description: Inject `-X <version-package>.version=<version>`.
+        type: boolean
+        default: true
+      inject-commit:
+        description: Inject `-X <version-package>.commit=<short sha>`.
+        type: boolean
+        default: false
+      inject-date:
+        description: Inject `-X <version-package>.date=<build date, UTC ISO-8601>`.
+        type: boolean
+        default: false
+      tidy-check:
+        description: Fail when `go mod tidy -diff` reports changes before building.
+        type: boolean
+        default: false
+      sbom:
+        description: Generate an SPDX-JSON SBOM into dist/ (add it to .releaserc.json to release it).
+        type: boolean
+        default: false
+      dry-run:
+        description: Run semantic-release in dry-run mode; nothing is published (selftest).
+        type: boolean
+        default: false
+    outputs:
+      new_release_published:
+        description: '"true" when semantic-release published a release.'
+        value: ${{ jobs.release.outputs.new_release_published }}
+      new_release_git_tag:
+        description: Git tag of the release, if one was published.
+        value: ${{ jobs.release.outputs.new_release_git_tag }}
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: write
+    outputs:
+      new_release_published: ${{ steps.semantic-release.outputs.new_release_published }}
+      new_release_git_tag: ${{ steps.semantic-release.outputs.new_release_git_tag }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      # Credentials are deliberately left persisted (checkout default):
+      # semantic-release pushes the version commit and the release tag with them.
+      # Scoped to this job on an ephemeral runner; nothing is uploaded.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: ${{ inputs.cache }}
+
+      - name: go mod tidy
+        if: inputs.tidy-check
+        run: go mod tidy -diff
+
+      - name: Build binaries
+        env:
+          BINARY_NAME: ${{ inputs.binary-name }}
+          MAIN_PACKAGE: ${{ inputs.main-package }}
+          TARGETS: ${{ inputs.targets }}
+          EXTRA_LDFLAGS: ${{ inputs.ldflags }}
+          VERSION_SOURCE: ${{ inputs.version-source }}
+          VERSION_PACKAGE: ${{ inputs.version-package }}
+          INJECT_VERSION: ${{ inputs.inject-version }}
+          INJECT_COMMIT: ${{ inputs.inject-commit }}
+          INJECT_DATE: ${{ inputs.inject-date }}
+        run: |
+          set -euo pipefail
+
+          case "$VERSION_SOURCE" in
+            git-describe) version="$(git describe --tags --always)" ;;
+            ref) version="${GITHUB_REF#refs/tags/}" ;;
+            *) echo "version-source: '$VERSION_SOURCE' is not git-describe or ref" >&2; exit 1 ;;
+          esac
+          commit="$(git rev-parse --short HEAD)"
+          date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          ldflags=()
+          if [ -n "$EXTRA_LDFLAGS" ]; then
+            read -r -a extra <<< "$EXTRA_LDFLAGS"
+            ldflags+=("${extra[@]}")
+          fi
+          if [ "$INJECT_VERSION" = "true" ]; then
+            ldflags+=("-X" "${VERSION_PACKAGE}.version=${version}")
+          fi
+          if [ "$INJECT_COMMIT" = "true" ]; then
+            ldflags+=("-X" "${VERSION_PACKAGE}.commit=${commit}")
+          fi
+          if [ "$INJECT_DATE" = "true" ]; then
+            ldflags+=("-X" "${VERSION_PACKAGE}.date=${date}")
+          fi
+          echo "version=${version} commit=${commit} ldflags=${ldflags[*]}"
+
+          mkdir -p dist
+          for target in $TARGETS; do
+            case "$target" in
+              */*) ;;
+              *) echo "targets: '$target' is not GOOS/GOARCH" >&2; exit 1 ;;
+            esac
+            goos="${target%%/*}"
+            goarch="${target##*/}"
+            suffix=""
+            if [ "$goos" = "windows" ]; then suffix=".exe"; fi
+            out="dist/${BINARY_NAME}-${goos}-${goarch}${suffix}"
+            echo "building ${goos}/${goarch} -> ${out}"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -ldflags "${ldflags[*]}" -o "$out" "$MAIN_PACKAGE"
+          done
+
+      # Before the SBOM: the SBOM is published as its own asset, never checksummed.
+      - name: Create checksums
+        run: |
+          cd dist
+          sha256sum -- * > checksums.txt
+
+      - name: Generate SBOM
+        if: inputs.sbom
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          path: ${{ inputs.working-directory }}
+          format: spdx-json
+          artifact-name: ${{ inputs.binary-name }}-sbom.spdx.json
+          output-file: ${{ inputs.working-directory }}/dist/${{ inputs.binary-name }}-sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Semantic Release
+        id: semantic-release
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
+        with:
+          working_directory: ${{ inputs.working-directory }}
+          dry_run: ${{ inputs.dry-run }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

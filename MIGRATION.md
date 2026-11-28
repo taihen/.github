@@ -18,6 +18,7 @@ they need are listed at the end.
 |---|---|---|---|
 | `go-ci.yml` | reusable workflow | `contents: read` | none |
 | `go-release-goreleaser.yml` | reusable workflow | `contents: write`, `packages: write` | none (`github.token`) |
+| `go-release-semantic.yml` | reusable workflow | `contents: write` | none (`github.token`) |
 | `selftest.yml` | workflow | — | none |
 | `smoke.yml` | workflow (`@v1` call) | — | none |
 | `audit-refs.yml` + `scripts/audit-refs.py` | workflow | — | none |
@@ -130,13 +131,14 @@ Recorded with the reason and, where relevant, the evidence.
    rejects, and actionlint is the required gate. High is the class that matters
    here (unpinned actions, template injection); the `$/` migration is a
    follow-up once actionlint knows the syntax.
-10. **`go-release-semantic.yml`, `dependabot-automerge`, `python-ci`,
-    `docker-publish` are not built.** They are phases 2–4. RC5 (`tap-script`
-    deletion), RC6 (automerge prerequisites), RC7 (private consumers SHA-pin) and
-    RC8 (`secrets: inherit` in three base-image files) therefore apply to those
-    phases, not to this one — but they are already written into README as
-    contract rules where the contract exists (no `secrets: inherit`, SHA pins
-    for anything holding a write token, SHA pins for private consumers).
+10. **`dependabot-automerge`, `python-ci`, `docker-publish` are not built.**
+    They are phases 2–4. RC6 (automerge prerequisites), RC7 (private consumers
+    SHA-pin) and RC8 (`secrets: inherit` in three base-image files) therefore
+    apply to those phases, not to this one — but they are already written into
+    README as contract rules where the contract exists (no `secrets: inherit`,
+    SHA pins for anything holding a write token, SHA pins for private
+    consumers). RC5 (`tap-script` deletion) was resolved in `v1.1.0` by not
+    shipping a `tap-script` input at all: the tap step stays in the caller.
 
 ## 5. RC1 done out of band — mcp-ripestat PR #232
 
@@ -190,12 +192,24 @@ checkout loses `fetch-depth: 0` — no test step used history; `release.yml`
 keeps it. Merge order: the two consumer PRs first, then the README/MIGRATION
 change that adds their Consumers rows.
 
+### Batch 2 — `go-release-semantic.yml`
+
+The remaining duplication in both repos was `release.yml`. It is now one unit
+(`v1.1.0`, `contents: write`, no secret), and both callers are SHA-pinned by
+contract because the job holds a write token:
+
+| Repo | Removed | Caller | Evidence |
+|---|---|---|---|
+| `ros-exporter` | inline checkout + setup-go + 4-target build + checksums + SBOM + semantic-release | `go-release-semantic.yml@<sha> # v1.1.0`, `version-source: ref`, `sbom: true` | binaries byte-identical to the inline commands; PR body carries the executed-step diff |
+| `dns-benchmark` | inline checkout + setup-go + tidy gate + 6-target build + checksums + semantic-release | `go-release-semantic.yml@<sha> # v1.1.0`, `version-source: git-describe`, `ldflags: -s -w`, `tidy-check: true` | same; the `Update Homebrew tap` step stays in the caller as a second job gated on `new_release_published`, `HOMEBREW_TAP` still repo-local |
+
+Neither repo gets a `tap-script`/`script` input: RC5 is resolved by keeping the
+tap step in `dns-benchmark`'s caller, not by parameterising `run:`.
+
 ### Exceptions — public repos not consuming shared workflows, and why
 
 | Repo | Workflow(s) | Why it stays |
 |---|---|---|
-| `ros-exporter` | `release.yml` (semantic-release + SBOM) | `go-release-semantic.yml` is not built yet (design §2); follow-up card filed |
-| `dns-benchmark` | `release.yml` (semantic-release + HOMEBREW_TAP tap step) | same unit gap; per RC5 the tap token stays repo-local and no `tap-script` input ships |
 | `dns-benchmark` | `catalogue-freshness.yml`, `update-homebrew-tap.yml` | one-offs — design §3 lists them as never centralised |
 | `mcp-ripestat` | `ci.yml` monolith (lint/test/build/CodeQL/docker/semantic-release) | phase 4; needs `docker-publish.yml` and split PRs (design §10: two PRs, release last); RC1 already landed (§5) |
 | `mcp-ripestat` | `dependabot-auto-merge.yml`, `scorecard.yml`, `trivy.yml` | automerge composite is gated on RC6 prerequisites; scorecard/trivy are phase-5-optional one-offs |
