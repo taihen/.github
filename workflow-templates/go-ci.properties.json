@@ -1,0 +1,6 @@
+{
+  "name": "Go CI (shared)",
+  "description": "Shared Go CI job from taihen/.github: tidy, gofmt, vet, build, test, cross-compile, golangci-lint.",
+  "iconName": "go",
+  "categories": ["Go", "Continuous integration"]
+}

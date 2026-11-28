@@ -1,0 +1,8 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
+        # smoke.yml calls the moving major tag on purpose: that ref is the code
+        # under test there. Every other ref in this repo is a full hash.
+        "taihen/.github/*": ref-pin

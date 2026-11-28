@@ -1,0 +1,18 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+jobs:
+  test:
+    name: test
+    uses: taihen/.github/.github/workflows/go-ci.yml@v1
+    with:
+      lint: true
+      # cross-compile: "linux/arm64 darwin/arm64"

@@ -1,0 +1,12 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  packages: write
+jobs:
+  release:
+    name: release
+    # Pin by SHA, not by tag: this job holds contents:write and packages:write.
+    uses: taihen/.github/.github/workflows/go-release-goreleaser.yml@v1

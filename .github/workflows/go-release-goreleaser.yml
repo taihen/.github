@@ -1,0 +1,95 @@
+name: Go Release (goreleaser)
+
+# Reusable goreleaser release job. Tag-push driven; the caller owns the trigger.
+# Holds contents:write + packages:write, so consumers pin this by SHA (README).
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        description: Directory the Go module and .goreleaser.yaml live in.
+        type: string
+        default: "."
+      go-version-file:
+        description: go.mod used to pick the toolchain, relative to the repo root.
+        type: string
+        default: go.mod
+      goreleaser-args:
+        description: Arguments for `goreleaser`.
+        type: string
+        default: release --clean
+      goreleaser-version:
+        description: goreleaser version passed to the action (`latest` or pinned).
+        type: string
+        default: latest
+      docker-login:
+        description: Log in to the registry before running goreleaser.
+        type: boolean
+        default: true
+      registry:
+        description: Container registry to log in to.
+        type: string
+        default: ghcr.io
+    outputs:
+      tag:
+        description: The tag being released.
+        value: ${{ jobs.release.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  release:
+    name: release
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to the container registry
+        if: inputs.docker-login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve tag
+        id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Run goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
+        with:
+          version: ${{ inputs.goreleaser-version }}
+          workdir: ${{ inputs.working-directory }}
+          args: ${{ inputs.goreleaser-args }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,103 @@
+name: Selftest
+
+# Gate for the shared workflows themselves. Every push and PR is exercised
+# against fixtures before a tag is cut, so a consumer never discovers a broken
+# workflow. See README, "Testing".
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-workflows:
+    name: lint-workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: stable
+          cache: false
+      - name: actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          "$(go env GOPATH)/bin/actionlint" -color
+      - name: zizmor
+        run: pipx run zizmor --format plain .github/workflows
+
+  go-ci:
+    name: go-ci (${{ matrix.name }})
+    needs: lint-workflows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: defaults
+            cache: true
+            cache-dependency-path: ""
+            test-args: "-race -count=1 ./..."
+            mod-tidy: true
+            gofmt: true
+            vet: true
+            build: true
+            lint: false
+            cross-compile: ""
+          - name: lint-cross
+            cache: true
+            cache-dependency-path: fixtures/go-simple/go.mod
+            test-args: "-count=1 ./..."
+            mod-tidy: false
+            gofmt: false
+            vet: false
+            build: false
+            lint: true
+            cross-compile: "linux/arm64 darwin/arm64"
+          - name: no-cache
+            cache: false
+            cache-dependency-path: ""
+            test-args: "./..."
+            mod-tidy: false
+            gofmt: false
+            vet: false
+            build: true
+            lint: false
+            cross-compile: ""
+    permissions:
+      contents: read
+    uses: $/.github/workflows/go-ci.yml
+    with:
+      working-directory: fixtures/go-simple
+      go-version-file: fixtures/go-simple/go.mod
+      cache: ${{ matrix.cache }}
+      cache-dependency-path: ${{ matrix.cache-dependency-path }}
+      test-args: ${{ matrix.test-args }}
+      mod-tidy: ${{ matrix.mod-tidy }}
+      gofmt: ${{ matrix.gofmt }}
+      vet: ${{ matrix.vet }}
+      build: ${{ matrix.build }}
+      lint: ${{ matrix.lint }}
+      cross-compile: ${{ matrix.cross-compile }}
+
+  release-snapshot:
+    name: release-snapshot
+    needs: lint-workflows
+    # The release job holds a write token, so it never runs for pull_request.
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
+      packages: write
+    uses: $/.github/workflows/go-release-goreleaser.yml
+    with:
+      working-directory: fixtures/go-simple
+      go-version-file: fixtures/go-simple/go.mod
+      docker-login: false
+      goreleaser-args: release --snapshot --clean

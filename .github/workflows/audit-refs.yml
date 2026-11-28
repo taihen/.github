@@ -1,0 +1,27 @@
+name: Audit shared-workflow refs
+
+# Weekly drift report: which public repos consume taihen/.github, at which ref,
+# and whether that ref is stale. Public-only and unauthenticated by design —
+# this repo holds no secrets and no estate-wide read credential.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Audit refs
+        run: python3 scripts/audit-refs.py --verbose

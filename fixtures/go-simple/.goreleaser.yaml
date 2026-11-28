@@ -1,0 +1,13 @@
+version: 2
+builds:
+  - id: go-simple
+    main: .
+    binary: go-simple
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64]
+archives:
+  - id: tar
+    formats: [tar.gz]
+checksum:
+  name_template: checksums.txt

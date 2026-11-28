@@ -1,0 +1,137 @@
+name: Go CI
+
+# Reusable Go CI job: tidy/gofmt/vet/build/test/cross-compile/lint.
+# Contract and consumer snippet: README.md in this repository.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label.
+        type: string
+        default: ubuntu-latest
+      working-directory:
+        description: Directory the Go module lives in, relative to the repo root.
+        type: string
+        default: "."
+      go-version-file:
+        description: go.mod used to pick the toolchain, relative to the repo root.
+        type: string
+        default: go.mod
+      cache:
+        description: Enable the setup-go module/build cache.
+        type: boolean
+        default: true
+      cache-dependency-path:
+        description: Path(s) setup-go hashes for the cache key. Empty = auto-detect go.sum.
+        type: string
+        default: ""
+      test-args:
+        description: Arguments appended to `go test` (packages included).
+        type: string
+        default: "-race -count=1 ./..."
+      mod-tidy:
+        description: Fail when `go mod tidy` changes go.mod/go.sum.
+        type: boolean
+        default: true
+      gofmt:
+        description: Fail when `gofmt -l` reports files.
+        type: boolean
+        default: true
+      vet:
+        description: Run `go vet ./...`.
+        type: boolean
+        default: true
+      build:
+        description: Run `go build ./...`.
+        type: boolean
+        default: true
+      lint:
+        description: Run golangci-lint.
+        type: boolean
+        default: false
+      lint-version:
+        description: golangci-lint version passed to the action.
+        type: string
+        default: latest
+      cross-compile:
+        description: Space-separated GOOS/GOARCH pairs to `go build ./...` for. Empty = skip.
+        type: string
+        default: ""
+    outputs:
+      none:
+        description: Placeholder; this workflow has no outputs.
+        value: ""
+
+permissions: {}
+
+jobs:
+  test:
+    name: test
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: ${{ inputs.cache }}
+          cache-dependency-path: ${{ inputs.cache-dependency-path }}
+
+      - name: go mod tidy
+        if: inputs.mod-tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - name: gofmt
+        if: inputs.gofmt
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "gofmt required for:"; echo "$files"; exit 1
+          fi
+
+      - name: go vet
+        if: inputs.vet
+        run: go vet ./...
+
+      - name: go build
+        if: inputs.build
+        run: go build ./...
+
+      - name: Test
+        if: inputs.test-args != ''
+        env:
+          TEST_ARGS: ${{ inputs.test-args }}
+        run: go test $TEST_ARGS
+
+      - name: Cross-compile
+        if: inputs.cross-compile != ''
+        env:
+          TARGETS: ${{ inputs.cross-compile }}
+        run: |
+          set -euo pipefail
+          for target in $TARGETS; do
+            case "$target" in
+              */*) ;;
+              *) echo "cross-compile: '$target' is not GOOS/GOARCH"; exit 1 ;;
+            esac
+            echo "building ${target%%/*}/${target##*/}"
+            GOOS="${target%%/*}" GOARCH="${target##*/}" go build ./...
+          done
+
+      - name: golangci-lint
+        if: inputs.lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: ${{ inputs.lint-version }}
+          working-directory: ${{ inputs.working-directory }}
