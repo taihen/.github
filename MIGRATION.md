@@ -11,8 +11,11 @@ they need are listed at the end.
 
 ## 1. What exists now
 
-`taihen/.github` (public), branch `main`, tags `v1.0.0` and `v1` on
-`539ede95f1b3415f48c9025b58a9a606f1e08fbe`.
+`taihen/.github` (public), branch `main`. Tags: `v1.0.0` on
+`539ede95f1b3415f48c9025b58a9a606f1e08fbe`, `v1.1.0` on
+`d208b8abb127c84723d456ae30825fe78088a830` (`go-release-semantic`), and `v1` moved
+to the newest `v1.*` release. Both full tags are immutable; `v1` moves by admin
+bypass of the `v*` tag ruleset.
 
 | Unit | Type | Permissions (callee) | Secrets |
 |---|---|---|---|
@@ -166,9 +169,12 @@ trigger working. First real Dependabot PR after merge exercises the write path.
 
 ## 7. Open items
 
-- Real release publish on `accel-exporter` (next tag, not part of this card).
-- Bump consumers to `v1.0.1` after the next functional change (current pins are
-  at `v1.0.0`; the only later commit is a comment).
+- Real release publish on `accel-exporter` (next tag, not part of this card), and
+  on `ros-exporter` / `dns-benchmark` once #27 / #70 are merged — the next real
+  tag on each is the only proof of the publish path.
+- Bump consumers to `v1.1.0` where they hold a pin by SHA (the release jobs);
+  read-only `@v1` callers pick it up automatically. `accel-exporter`'s
+  goreleaser pin can stay on `v1.0.0` until the unit it uses changes.
 - `$/` self-repository syntax once the linter supports it (deviation 9).
 - Revisit `allowed_actions: selected` if GitHub fixes local reusable-workflow
   calls under that policy (deviation 4).
@@ -198,10 +204,16 @@ The remaining duplication in both repos was `release.yml`. It is now one unit
 (`v1.1.0`, `contents: write`, no secret), and both callers are SHA-pinned by
 contract because the job holds a write token:
 
-| Repo | Removed | Caller | Evidence |
-|---|---|---|---|
-| `ros-exporter` | inline checkout + setup-go + 4-target build + checksums + SBOM + semantic-release | `go-release-semantic.yml@<sha> # v1.1.0`, `version-source: ref`, `sbom: true` | binaries byte-identical to the inline commands; PR body carries the executed-step diff |
-| `dns-benchmark` | inline checkout + setup-go + tidy gate + 6-target build + checksums + semantic-release | `go-release-semantic.yml@<sha> # v1.1.0`, `version-source: git-describe`, `ldflags: -s -w`, `tidy-check: true` | same; the `Update Homebrew tap` step stays in the caller as a second job gated on `new_release_published`, `HOMEBREW_TAP` still repo-local |
+| Repo | Removed | Caller | PR | Evidence |
+|---|---|---|---|---|
+| `ros-exporter` | inline checkout + setup-go + 4-target build + checksums + SBOM + semantic-release | `go-release-semantic.yml@d208b8a # v1.1.0`, `version-source: ref`, `sbom: true` | [#27](https://github.com/taihen/ros-exporter/pull/27) | binaries byte-identical to the inline commands (4/4); no-publish run [`46179936582`](https://github.com/taihen/ros-exporter/actions/runs/46179936582) green, semantic-release refused to publish off `main` |
+| `dns-benchmark` | same, plus the tidy gate, 6 targets and the tap step split into its own job | `go-release-semantic.yml@d208b8a # v1.1.0`, `version-source: git-describe`, `ldflags: -s -w`, `tidy-check: true` | [#70](https://github.com/taihen/dns-benchmark/pull/70) | binaries byte-identical (6/6); no-publish run [`46179940423`](https://github.com/taihen/dns-benchmark/actions/runs/46179940423) green, `Update Homebrew tap` correctly skipped |
+
+Both callers are SHA-pinned because the job holds `contents: write`. Both PRs
+carry a temporary `workflow_dispatch` trigger, used for the no-publish run and
+then reverted in the same branch — the merged diff touches only `release.yml`.
+`dns-benchmark` also moves `cycjimmy/semantic-release-action` v4 → v8.1.4 as a
+consequence of adopting the unit; its next real tag is what proves that.
 
 Neither repo gets a `tap-script`/`script` input: RC5 is resolved by keeping the
 tap step in `dns-benchmark`'s caller, not by parameterising `run:`.
