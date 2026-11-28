@@ -172,3 +172,34 @@ trigger working. First real Dependabot PR after merge exercises the write path.
   calls under that policy (deviation 4).
 - Tag-deletion rejection for a non-bypass credential is not testable here: the
   only credential on this host is the account owner's, which bypasses by design.
+
+## 8. Phase 2 rollout — public Go CI consumers
+
+Batch 1 of the public-repo rollout: the two remaining public `go_ci` consumers
+migrated to `go-ci.yml@v1`. Both PR runs were green on the first attempt; the
+executed-step diffs show behaviour parity.
+
+| Repo | PR | PR run | Golden run (pre) | Executed after | Dropped |
+|---|---|---|---|---|---|
+| `ros-exporter` | [#26](https://github.com/taihen/ros-exporter/pull/26) | [`46176328289`](https://github.com/taihen/ros-exporter/actions/runs/46176328289) green | `39318310389` | Checkout, Set up Go, build, Test (`-v ./...`, no `-race`) | `go mod download` (setup-go cache covers it) |
+| `dns-benchmark` | [#69](https://github.com/taihen/dns-benchmark/pull/69) | [`46176333211`](https://github.com/taihen/dns-benchmark/actions/runs/46176333211) green | `46034176302` | Checkout, Set up Go, tidy, gofmt, vet, build, Test (`-race -v ./...` preserved) | none — all five gates preserved |
+
+Neither repo's `main` ruleset has required status checks, so the `Test` →
+`test / test` check-name change is safe in both. `dns-benchmark`'s test
+checkout loses `fetch-depth: 0` — no test step used history; `release.yml`
+keeps it. Merge order: the two consumer PRs first, then the README/MIGRATION
+change that adds their Consumers rows.
+
+### Exceptions — public repos not consuming shared workflows, and why
+
+| Repo | Workflow(s) | Why it stays |
+|---|---|---|
+| `ros-exporter` | `release.yml` (semantic-release + SBOM) | `go-release-semantic.yml` is not built yet (design §2); follow-up card filed |
+| `dns-benchmark` | `release.yml` (semantic-release + HOMEBREW_TAP tap step) | same unit gap; per RC5 the tap token stays repo-local and no `tap-script` input ships |
+| `dns-benchmark` | `catalogue-freshness.yml`, `update-homebrew-tap.yml` | one-offs — design §3 lists them as never centralised |
+| `mcp-ripestat` | `ci.yml` monolith (lint/test/build/CodeQL/docker/semantic-release) | phase 4; needs `docker-publish.yml` and split PRs (design §10: two PRs, release last); RC1 already landed (§5) |
+| `mcp-ripestat` | `dependabot-auto-merge.yml`, `scorecard.yml`, `trivy.yml` | automerge composite is gated on RC6 prerequisites; scorecard/trivy are phase-5-optional one-offs |
+| `kindle-dash` | `tests.yml` (Python) | `python-ci.yml` not built (phase 5, optional) |
+| `games`, `taihen.github.io` | Pages deploy — two different mechanisms | phase 5, optional; centralise only if the two mechanisms converge (design §10) |
+| `base-image` | 4 workflows, `secrets: inherit` in 3 files | RC8 applies; design §10: unscheduled until its own PR-validation failure is fixed |
+| `kubernetes-event-exporter`, `terraform-aws-atlantis` | all workflows | forks — never centralised (upstream sync conflicts) |
