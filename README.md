@@ -55,6 +55,34 @@ fixes for at least 90 days after `vN+1` lands; at most two majors alive.
 Consumers upgrade by editing one ref. There is no bot and no lockfile consumer
 side: the drift report tells you what is stale.
 
+## Governance
+
+These workflows run with every consumer's token, so a change lands the same way
+no matter who proposes it.
+
+**Requesting a change.** Open an issue on this repository describing the gap
+between the documented contract and the behaviour you need; a PR straight to
+`main` works too and skips a round trip. Anything that changes an input
+default, a check name, a permission grant or a step's commands is a contract
+change: it bumps the version (rules above), gets a selftest/fixture case for
+the combination it alters, and lands in `CHANGELOG.md` before any tag moves.
+Repo-specific behaviour does not go here — express it in your caller via
+inputs, or keep the step local to your repo.
+
+**Bumping versions.** Central side: PR to `main` (selftest green) → tag
+`vX.Y.Z` from the release commit → move the `vX` major tag → bump the pilot
+first, then the rest; never re-tag or force-move an existing tag, and publish
+the SHA and any permission delta in the release notes. Consumer side: edit the
+ref in your caller — `@vX` takes minor/patch automatically; a SHA-pinned
+consumer upgrades by editing one line.
+
+**Reporting failures.** Open an issue here with the failing run URL and the
+repo/ref affected. Roll a consumer back by reverting its caller PR — the old
+inline workflow is in that repo's git history. If a moved `v1` tag is the
+problem, the fix is moving `v1` forward after a green selftest, not re-tagging;
+consumers that must move first pin `@<sha> # vX.Y.Z` temporarily. The 90-day
+support window and the two-majors rule are in [Versioning](#versioning).
+
 ## Permissions and secrets
 
 - Every reusable workflow declares `permissions: {}` at workflow level and the
@@ -170,6 +198,8 @@ Nothing is tagged until it is green here.
 | Repo | Unit | Ref | Notes |
 |---|---|---|---|
 | `taihen/accel-exporter` | `go-ci.yml`, `go-release-goreleaser.yml` | `@v1` | pilot, public, read-only CI + SHA-pinned release |
+| `taihen/ros-exporter` | `go-ci.yml` | `@v1` | public, read-only CI; release still local until `go-release-semantic.yml` exists |
+| `taihen/dns-benchmark` | `go-ci.yml` | `@v1` | public, read-only CI; release still local until `go-release-semantic.yml` exists (`HOMEBREW_TAP` stays repo-local) |
 
 Private consumers (audited by hand, not by `audit-refs.py`) will appear here
 with SHA pins when phase 3 lands.
