@@ -1,11 +1,11 @@
 # Migration notes — pilot: accel-exporter
 
 Phase 0 (this repository) and phase 1 (the `accel-exporter` pilot) of the
-shared-workflow migration. Phases 2–5 are separate cards; the contract changes
+shared-workflow migration. Phases 2–5 are separate changes; the contract changes
 they need are listed at the end.
 
-- Design: `shared-github-actions-design.md` (t_73a2a415)
-- Security review: `security-review-shared-github-workflows.md` (t_e0646477),
+- Design: `shared-github-actions-design.md`
+- Security review: `security-review-shared-github-workflows.md`,
   verdict **conditional go** — phase 0 + pilot approved, phases 2–3 gated on
   RC1/RC5/RC6/RC8 and RC7.
 
@@ -173,7 +173,7 @@ trigger working. First real Dependabot PR after merge exercises the write path.
 
 ## 7. Open items
 
-- Real release publish on `accel-exporter` (next tag, not part of this card), and
+- Real release publish on `accel-exporter` (next tag, out of scope here), and
   on `ros-exporter` / `dns-benchmark` once #27 / #70 are merged — the next real
   tag on each is the only proof of the publish path.
 - Bump consumers to `v1.1.0` where they hold a pin by SHA (the release jobs);
