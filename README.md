@@ -20,9 +20,10 @@ Pilot migration notes, phase-0 settings and every deviation from the design:
 | `.github/workflows/go-release-semantic.yml` | reusable workflow | semantic-release job: version-stable builds, checksums, optional SBOM, `.releaserc.json` |
 | `.github/workflows/selftest.yml` | workflow | Gate: calls every reusable workflow against `fixtures/` on push and PR |
 | `.github/workflows/smoke.yml` | workflow | Gate: calls the major tag (`@v1`) consumers actually use |
-| `.github/workflows/audit-refs.yml` | workflow | Weekly drift report over public consumers |
+| `.github/workflows/audit-refs.yml` | workflow | Weekly drift report over public consumers, plus the private manifest when a token is available |
 | `fixtures/go-simple/` | Go module | Selftest target |
-| `scripts/audit-refs.py` | script | The drift report itself (public; unauthenticated locally, the job token in CI) |
+| `scripts/audit-refs.py` | script | The drift report itself (public repos unauthenticated locally; the job token in CI; private manifest needs a token with repo access) |
+| `private-consumers.txt` | manifest | Private repos the drift report should cover; audited only when `GH_TOKEN`/`GITHUB_TOKEN` can read them |
 | `workflow-templates/` | templates | Copy-paste callers (template picker support on personal accounts is not verified; the README is the contract) |
 
 Rule of thumb: **a reusable workflow owns a job, a composite action owns a step
@@ -276,7 +277,10 @@ Nothing is tagged until it is green here.
 2. `smoke.yml` calls `go-ci.yml@v1` — the ref consumers use — so a broken tag is
    found here, not by a consumer.
 3. `audit-refs.yml` weekly: repo × file × unit × ref, stale majors and branch
-   refs flagged.
+   refs flagged. Private repos come from `private-consumers.txt` and are read
+   over the API, so the CI run (whose job token cannot see them) reports them as
+   skipped rather than passing them. Run the script locally with `GH_TOKEN` set
+   to audit them for real.
 
 ## Consumers
 
@@ -286,8 +290,12 @@ Nothing is tagged until it is green here.
 | `taihen/ros-exporter` | `go-ci.yml`, `go-release-semantic.yml` | `@v1`, `@<sha> # v1.1.0` | public; write-token release is SHA-pinned |
 | `taihen/dns-benchmark` | `go-ci.yml`, `go-release-semantic.yml` | `@v1`, `@<sha> # v1.1.0` | public; write-token release is SHA-pinned; `HOMEBREW_TAP` stays repo-local in the caller's second job |
 
-Private consumers (audited by hand, not by `audit-refs.py`) will appear here
-with SHA pins when phase 3 lands.
+Private consumers are listed in `private-consumers.txt` and audited by
+`audit-refs.py` whenever it runs with a token that can read them. They take SHA
+pins when phase 3 lands, because the release units hold a write token. Their
+`main` branches carry no ruleset: repository rulesets on private repos need a
+paid plan, so a private consumer's gate is the workflow plus review discipline,
+not a required check.
 
 Every consumer's `main` requires `test / test` (the caller job is named `test`,
 so the two-job chain reports under that context) plus thread resolution where

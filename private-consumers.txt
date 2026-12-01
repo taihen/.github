@@ -1,0 +1,12 @@
+# Private consumers of the shared workflows, in taihen/.github.
+#
+# One repository name per line. Ref hygiene is read from the repository itself,
+# so an entry with no shared-workflow refs is a repo that has not migrated yet,
+# not a stale manifest row. Audited over the API only when GH_TOKEN or
+# GITHUB_TOKEN is set; the weekly CI run has no token that can read private
+# repos and reports the entries as skipped instead of passing them silently.
+waystone
+kitsune
+memento-mori
+multiroom
+next-hop-exporter
