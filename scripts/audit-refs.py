@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Report which public taihen repos reference shared workflows in taihen/.github.
 
-Public-only and unauthenticated by design: the central repository stores no
-secrets and holds no estate-wide read credential (see README, "Secrets").
-Private consumers are out of scope for this audit; they self-report or are
-listed in the README exception table.
+Public-only by design: the central repository stores no secrets and holds no
+estate-wide read credential (see README, "Secrets"). The GitHub API call is
+authenticated when GH_TOKEN or GITHUB_TOKEN is set in the environment (CI
+injects the job's own token; only the ephemeral job token is used) and
+unauthenticated otherwise. Private consumers are out of scope for this audit;
+they self-report or are listed in the README exception table.
 
 Usage: audit-refs.py [--verbose]
 Exit: 0 = no contract violation, 1 = a consumer uses a branch ref.
@@ -16,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 OWNER = "taihen"
@@ -32,14 +35,22 @@ WORKFLOW_SUFFIXES = (".yml", ".yaml")
 
 def public_repos():
     url = f"https://api.github.com/users/{OWNER}/repos?per_page=100&type=public"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "audit-refs",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "audit-refs",
+    }
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        resp = urllib.request.urlopen(req, timeout=30)
+    except urllib.error.HTTPError as exc:
+        hint = ""
+        if exc.code == 403 and not token:
+            hint = " (unauthenticated rate limit; set GH_TOKEN to authenticate)"
+        raise SystemExit(f"listing public repos failed: HTTP {exc.code}{hint}") from exc
+    with resp:
         repos = json.load(resp)
     # Forks are never centralised (upstream owns their workflows).
     return sorted(r["name"] for r in repos if not r.get("fork") and r["name"] != ".github")

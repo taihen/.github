@@ -22,7 +22,7 @@ Pilot migration notes, phase-0 settings and every deviation from the design:
 | `.github/workflows/smoke.yml` | workflow | Gate: calls the major tag (`@v1`) consumers actually use |
 | `.github/workflows/audit-refs.yml` | workflow | Weekly drift report over public consumers |
 | `fixtures/go-simple/` | Go module | Selftest target |
-| `scripts/audit-refs.py` | script | The drift report itself (public, unauthenticated) |
+| `scripts/audit-refs.py` | script | The drift report itself (public; unauthenticated locally, the job token in CI) |
 | `workflow-templates/` | templates | Copy-paste callers (template picker support on personal accounts is not verified; the README is the contract) |
 
 Rule of thumb: **a reusable workflow owns a job, a composite action owns a step
