@@ -196,11 +196,35 @@ executed-step diffs show behaviour parity.
 | `ros-exporter` | [#26](https://github.com/taihen/ros-exporter/pull/26) | [`46176328289`](https://github.com/taihen/ros-exporter/actions/runs/46176328289) green | `39318310389` | Checkout, Set up Go, build, Test (`-v ./...`, no `-race`) | `go mod download` (setup-go cache covers it) |
 | `dns-benchmark` | [#69](https://github.com/taihen/dns-benchmark/pull/69) | [`46176333211`](https://github.com/taihen/dns-benchmark/actions/runs/46176333211) green | `46034176302` | Checkout, Set up Go, tidy, gofmt, vet, build, Test (`-race -v ./...` preserved) | none — all five gates preserved |
 
-Neither repo's `main` ruleset has required status checks, so the `Test` →
-`test / test` check-name change is safe in both. `dns-benchmark`'s test
+Neither repo's `main` ruleset had a required-check list, so the `Test` →
+`test / test` check-name change was safe in both. `dns-benchmark`'s test
 checkout loses `fetch-depth: 0` — no test step used history; `release.yml`
 keeps it. Merge order: the two consumer PRs first, then the README/MIGRATION
 change that adds their Consumers rows.
+
+### Consumer gates, corrected 2026-12-01
+
+The paragraph above is accurate about the required-check list and wrong about the
+gate as a whole. All three consumer rulesets required one approving review, and
+`accel-exporter` and `ros-exporter` also required last-push approval, code-owner
+review and an extra approval for unattributed changes. A single-account repo
+cannot produce any of those, so every consumer merge so far went through the
+repository-role bypass, and a bypass skips the entire ruleset on that push: the
+`code_scanning`, `code_quality` and `copilot_code_review` rules never applied to
+the changes they were meant to watch.
+
+Repaired on all three (rulesets `4705241`, `7917323`, `4446517`):
+`required_approving_review_count: 0`, last-push / code-owner / extra approval
+off, and `required_status_checks: test / test` added. Everything else is
+unchanged: non-fast-forward, `deletion` where present, `code_scanning`,
+`copilot_code_review`, `code_quality`, the merge methods and thread resolution.
+`bypass_actors` stays `RepositoryRole: always`, because the owner must retain the
+ability to bypass a stuck gate.
+
+`test / test` is the context a `pull_request` run on the migrated callers actually
+produced (verified on the migration PR runs, not read off the workflow files). A
+repo that renames its caller job has to update its required context in the same
+change.
 
 ### Batch 2 — `go-release-semantic.yml`
 

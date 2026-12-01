@@ -289,6 +289,13 @@ Nothing is tagged until it is green here.
 Private consumers (audited by hand, not by `audit-refs.py`) will appear here
 with SHA pins when phase 3 lands.
 
+Every consumer's `main` requires `test / test` (the caller job is named `test`,
+so the two-job chain reports under that context) plus thread resolution where
+the ruleset already had it. No approval is required: one approving review cannot
+be produced on a single-account repo, and the bypass that forces would skip the
+ruleset's `code_scanning` rule along with the checks. Renaming a caller job
+changes the required context, so change both in the same PR.
+
 ## Deliberate non-consumers
 
 Fork-owned workflows (`kubernetes-event-exporter`, `terraform-aws-atlantis`) stay
