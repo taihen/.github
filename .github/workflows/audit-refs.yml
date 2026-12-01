@@ -1,8 +1,10 @@
 name: Audit shared-workflow refs
 
 # Weekly drift report: which public repos consume taihen/.github, at which ref,
-# and whether that ref is stale. Public-only and unauthenticated by design —
-# this repo holds no secrets and no estate-wide read credential.
+# and whether that ref is stale. Public-only; it authenticates with the job's
+# own token because unauthenticated calls share a 60 req/hr limit across the
+# runner IP pool and a 403 there fails the report through no fault of the data.
+# No secret is stored here; github.token is ephemeral.
 
 on:
   schedule:
@@ -25,3 +27,5 @@ jobs:
           persist-credentials: false
       - name: Audit refs
         run: python3 scripts/audit-refs.py --verbose
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
