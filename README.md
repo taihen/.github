@@ -300,3 +300,10 @@ changes the required context, so change both in the same PR.
 
 Fork-owned workflows (`kubernetes-event-exporter`, `terraform-aws-atlantis`) stay
 upstream: centralising guarantees sync conflicts.
+
+`mcp-ripestat` keeps its monolith until phase 4, but its `main` now requires
+`Linting` and `Testing` from that workflow, so the `gh pr merge --auto` in
+`dependabot-auto-merge.yml` waits for a result instead of merging on mergeability.
+The `Build (<os>, <arch>)` contexts are deliberately not required: per-cell matrix
+names break the gate whenever the matrix changes. The two required jobs are
+unconditional on `pull_request`, which is what makes them safe to require.
